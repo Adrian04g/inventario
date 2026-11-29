@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     'corsheaders',
     'apps.users',
     'apps.movements',
+    'apps.inventory',
     'rest_framework_simplejwt.token_blacklist',
 ]
 
