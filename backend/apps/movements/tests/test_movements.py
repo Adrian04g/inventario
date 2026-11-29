@@ -1,7 +1,9 @@
 # apps/movements/tests/test_movements.py
 import uuid
+from io import StringIO
 
 import pytest
+from django.core.management import call_command
 from django.db.models import Sum
 from django.utils import timezone
 
@@ -130,3 +132,28 @@ def test_stock_siempre_es_la_suma_de_los_movimientos(auth_client, make_user, mak
     p.refresh_from_db()
     suma = InventoryMovement.objects.filter(product=p).aggregate(s=Sum('cantidad'))['s']
     assert p.stock_actual == suma == 35
+
+
+def test_reconciliar_stock_detecta_y_corrige_diferencias(make_user, make_product):
+    owner = make_user('a@x.com')
+    p = make_product(owner.business)
+    registrar_movimiento(
+        business=owner.business, product_id=p.id, tipo='ENTRADA',
+        cantidad=5, usuario=owner,
+    )
+    p.refresh_from_db()
+    p.stock_actual = 99
+    p.save(update_fields=['stock_actual'])
+
+    salida = StringIO()
+    call_command('reconciliar_stock', stdout=salida)
+
+    assert str(p.id) in salida.getvalue()
+    assert 'stock_actual=99' in salida.getvalue()
+    assert 'suma_movimientos=5' in salida.getvalue()
+    p.refresh_from_db()
+    assert p.stock_actual == 99
+
+    call_command('reconciliar_stock', '--corregir', stdout=StringIO())
+    p.refresh_from_db()
+    assert p.stock_actual == 5
