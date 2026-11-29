@@ -2,6 +2,7 @@
 import pytest
 from django.core.cache import cache
 from rest_framework.test import APIClient
+from apps.inventory.models import Product
 
 from apps.users.models import Business, User
 
@@ -34,3 +35,11 @@ def auth_client():
         client.force_authenticate(user)
         return client
     return _client
+
+@pytest.fixture
+def make_product(db):
+    def _make(business, **kw):
+        datos = dict(nombre='Gaseosa 400ml', precio_venta=2500, costo_promedio=1800)
+        datos.update(kw)
+        return Product.objects.create(business=business, **datos)
+    return _make
