@@ -10,6 +10,7 @@ import { colors } from '../theme';
 
 export default function RootLayout() {
   const status = useSession((s) => s.status);
+  const user = useSession((s) => s.user);
   const init = useSession((s) => s.init);
   useEffect(() => { init(); }, [init]);
 
@@ -27,6 +28,15 @@ export default function RootLayout() {
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Protected guard={status === 'signedIn'}>
           <Stack.Screen name="(app)" />
+        </Stack.Protected>
+        <Stack.Protected
+          guard={status === 'signedIn' && user?.rol === 'OWNER'}
+          redirectTo="/productos"
+        >
+          <Stack.Screen
+            name="nuevo-producto"
+            options={{ headerShown: true, headerTitleAlign: 'center', title: 'Nuevo producto' }}
+          />
         </Stack.Protected>
         <Stack.Protected guard={status === 'signedOut'}>
           <Stack.Screen name="(auth)" />

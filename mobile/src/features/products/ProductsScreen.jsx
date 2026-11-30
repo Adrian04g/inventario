@@ -2,12 +2,14 @@
 import { memo, useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useInfiniteQuery } from '@tanstack/react-query';
+import { router } from 'expo-router';
 import { fetchProducts } from '../../api/products';
 import { mensajeDeError } from '../../api/errors';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
 import { StockBadge } from '../../components/StockBadge';
 import { formatCOP } from '../../domain/format';
+import { useSession } from '../../store/session';
 import { colors, font, space } from '../../theme';
 import { useDebounce } from './useDebounce';
 
@@ -29,6 +31,7 @@ const ProductRow = memo(function ProductRow({ product }) {
 });
 
 export default function ProductsScreen() {
+  const user = useSession((state) => state.user);
   const [text, setText] = useState('');
   const search = useDebounce(text.trim());
 
@@ -48,6 +51,11 @@ export default function ProductsScreen() {
 
   return (
     <View style={s.screen}>
+      {user?.rol === 'OWNER' ? (
+        <View style={s.addButton}>
+          <Button title="Nuevo producto" onPress={() => router.push('/nuevo-producto')} />
+        </View>
+      ) : null}
       <TextInput
         style={s.search}
         value={text}
@@ -90,6 +98,7 @@ export default function ProductsScreen() {
 
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
+  addButton: { marginHorizontal: space.lg, marginTop: space.lg },
   search: {
     minHeight: 48, margin: space.lg, paddingHorizontal: space.lg, borderRadius: 12, borderWidth: 1.5,
     borderColor: colors.border, backgroundColor: colors.white, fontSize: font.body, color: colors.text,

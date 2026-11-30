@@ -14,3 +14,35 @@ export const registerSchema = z.object({
   email,
   password: z.string().min(8, 'Usa al menos 8 caracteres'),
 });
+
+const requiredPrice = z.string()
+  .trim()
+  .min(1, 'Escribe el precio de venta')
+  .refine((value) => Number.isFinite(Number(value)), 'Escribe un precio válido')
+  .refine((value) => Number(value) >= 0, 'El precio no puede ser negativo')
+  .transform(Number);
+
+const optionalPrice = z.string()
+  .trim()
+  .refine(
+    (value) => value === '' || (Number.isFinite(Number(value)) && Number(value) >= 0),
+    'Escribe un costo válido igual o mayor que cero',
+  )
+  .transform((value) => value === '' ? undefined : Number(value));
+
+const optionalMinimumStock = z.string()
+  .trim()
+  .refine(
+    (value) => value === '' || (Number.isInteger(Number(value)) && Number(value) >= 0),
+    'Escribe un número entero igual o mayor que cero',
+  )
+  .transform((value) => value === '' ? undefined : Number(value));
+
+export const newProductSchema = z.object({
+  nombre: z.string().trim().min(1, 'Escribe el nombre del producto').max(150),
+  precio_venta: requiredPrice,
+  costo_promedio: optionalPrice,
+  stock_minimo: optionalMinimumStock,
+}).transform((values) => Object.fromEntries(
+  Object.entries(values).filter(([, value]) => value !== undefined),
+));

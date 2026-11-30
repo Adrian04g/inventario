@@ -4,6 +4,9 @@ import { api } from './client';
 export const fetchProducts = ({ page = 1, search = '' }) =>
   api.get('/products/', { params: { page, search: search || undefined } }).then((r) => r.data);
 
+export const createProduct = (product) =>
+  api.post('/products/', product).then((r) => r.data);
+
 // provisional: en el Paso 8 lo reemplaza /dashboard/summary/
 export async function fetchStockSummary() {
   const [bajo, agotado] = await Promise.all([
