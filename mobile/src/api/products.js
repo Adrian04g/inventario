@@ -15,3 +15,5 @@ export async function fetchStockSummary() {
   ]);
   return { bajo: bajo.data.count, agotado: agotado.data.count };
 }
+
+export const fetchQuickProducts = () => api.get('/products/quick/').then((r) => r.data);
