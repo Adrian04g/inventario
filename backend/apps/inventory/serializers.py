@@ -35,8 +35,8 @@ class ProductSerializer(serializers.ModelSerializer):
         model = Product
         fields = ['id', 'nombre', 'barcode', 'category', 'proveedor', 'unidad',
                   'costo_promedio', 'precio_venta', 'stock_minimo', 'stock_actual',
-                  'estado_stock', 'foto_url', 'archivado', 'creado']
-        read_only_fields = ['id', 'stock_actual', 'archivado', 'creado']
+                  'estado_stock', 'foto_url', 'archivado', 'creado', 'favorito']
+        read_only_fields = ['id', 'stock_actual', 'archivado', 'creado', 'favorito']
 
     def validate_barcode(self, value):
         value = (value or '').strip() or None   # '' se guarda como NULL

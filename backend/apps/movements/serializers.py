@@ -102,3 +102,6 @@ class PurchaseSerializer(serializers.ModelSerializer):
         model = Purchase
         fields = ['id', 'supplier', 'proveedor', 'fecha', 'total', 'nota', 'estado',
                   'registrada_por', 'anulada_en', 'items']
+
+class UndoSerializer(serializers.Serializer):
+    ids = serializers.ListField(child=serializers.UUIDField(), allow_empty=False, max_length=100)

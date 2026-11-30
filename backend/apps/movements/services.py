@@ -136,3 +136,33 @@ def procesar_lote(*, business, usuario, items):
                                    'detail': 'No se pudo guardar el registro.'})
 
     return aceptados, rechazados, [{'productId': k, 'stock': v} for k, v in advertencias.items()]
+
+UNDO_WINDOW = timedelta(minutes=2)   # la app ofrece 10 s; el servidor da margen por si la red es lenta
+
+def deshacer_movimientos(*, business, usuario, ids):
+    revertidos, rechazados = [], []
+    ahora = timezone.now()
+    for mov_id in ids:
+        try:
+            with transaction.atomic():
+                m = (InventoryMovement.objects.select_for_update()
+                     .filter(pk=mov_id, business=business).first())
+                if m is None:
+                    raise DomainError('NOT_FOUND', 'El registro no existe.')
+                if m.creado_por_id != usuario.id:
+                    raise DomainError('NOT_YOURS', 'Solo puedes deshacer lo que registraste tú.')
+                if m.tipo not in (Tipo.ENTRADA, Tipo.SALIDA) or m.purchase_id:
+                    raise DomainError('NOT_UNDOABLE', 'Este registro no se puede deshacer.')
+                if ahora - m.recibido > UNDO_WINDOW:
+                    raise DomainError('TOO_LATE', 'Ya pasó el tiempo para deshacer.')
+                if InventoryMovement.objects.filter(revierte_a=m).exists():
+                    raise DomainError('ALREADY_UNDONE', 'Este registro ya se deshizo.')
+                registrar_movimiento(
+                    business=business, product_id=m.product_id, tipo=Tipo.REVERSO,
+                    cantidad=-m.cantidad, usuario=usuario, revierte_a=m,
+                    motivo='Deshacer', fecha=ahora,
+                )
+            revertidos.append(str(mov_id))
+        except DomainError as e:
+            rechazados.append({'id': str(mov_id), 'code': e.code, 'detail': e.detail})
+    return revertidos, rechazados

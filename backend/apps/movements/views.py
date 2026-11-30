@@ -10,8 +10,8 @@ from apps.common.mixins import BusinessScopedMixin
 from apps.common.permissions import IsOwner
 from .models import InventoryMovement, Purchase
 from .serializers import (AdjustSerializer, BatchMovementSerializer, MovementSerializer,
-                          PurchaseCreateSerializer, PurchaseSerializer)
-from .services import (DomainError, ajustar_stock, anular_compra, crear_compra, procesar_lote)
+                          PurchaseCreateSerializer, PurchaseSerializer, UndoSerializer)
+from .services import (DomainError, ajustar_stock, anular_compra, crear_compra, procesar_lote, deshacer_movimientos)
 
 
 class MovementViewSet(BusinessScopedMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin,
@@ -48,6 +48,14 @@ class MovementViewSet(BusinessScopedMixin, mixins.ListModelMixin, mixins.Retriev
         except DomainError as e:
             return Response({'code': e.code, 'detail': e.detail}, status=409)
         return Response(self.get_serializer(movimiento).data, status=201)
+
+    @action(detail=False, methods=['post'])
+    def undo(self, request):
+        entrada = UndoSerializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        revertidos, rechazados = deshacer_movimientos(
+            business=request.user.business, usuario=request.user, ids=entrada.validated_data['ids'])
+        return Response({'undone': revertidos, 'rejected': rechazados})
 
 
 class PurchaseViewSet(BusinessScopedMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin,

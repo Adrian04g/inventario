@@ -55,6 +55,7 @@ class Product(models.Model):
     foto_url = models.URLField(blank=True)
     archivado = models.BooleanField(default=False)
     creado = models.DateTimeField(auto_now_add=True)
+    favorito = models.BooleanField(default=False)
 
     class Meta:
         ordering = ['nombre']
