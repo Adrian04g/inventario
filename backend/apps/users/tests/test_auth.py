@@ -51,3 +51,11 @@ def test_no_se_ven_usuarios_de_otro_negocio(auth_client, make_user):
     make_user('b@x.com')   # otro negocio
     r = auth_client(a).get('/api/users/')
     assert [u['email'] for u in r.data['results']] == ['a@x.com']
+
+def test_logout_invalida_el_refresh(api, make_user):
+    make_user('rosa@correo.com')
+    r = api.post('/api/auth/login/', {'username': 'rosa@correo.com', 'password': 'clave-segura-123'}, format='json')
+    api.credentials(HTTP_AUTHORIZATION=f"Bearer {r.data['access']}")
+    assert api.post('/api/auth/logout/', {'refresh': r.data['refresh']}, format='json').status_code == 204
+    api.credentials()
+    assert api.post('/api/auth/refresh/', {'refresh': r.data['refresh']}, format='json').status_code == 401

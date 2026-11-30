@@ -5,6 +5,8 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
+from rest_framework.views import APIView
+from rest_framework_simplejwt.exceptions import TokenError
 
 from apps.common.mixins import BusinessScopedMixin
 from apps.common.permissions import IsOwner
@@ -51,3 +53,15 @@ class UserViewSet(BusinessScopedMixin, viewsets.ModelViewSet):
     serializer_class = OperatorSerializer
     permission_classes = [IsAuthenticated, IsOwner]
     http_method_names = ['get', 'post', 'patch', 'head', 'options']   # no se borra: se desactiva
+
+class LogoutView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        refresh = request.data.get('refresh')
+        if refresh:
+            try:
+                RefreshToken(refresh).blacklist()
+            except TokenError:
+                pass   # ya vencido o inválido: el objetivo (sesión cerrada) se cumple igual
+        return Response(status=204)
