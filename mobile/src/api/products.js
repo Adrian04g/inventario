@@ -7,6 +7,12 @@ export const fetchProducts = ({ page = 1, search = '' }) =>
 export const createProduct = (product) =>
   api.post('/products/', product).then((r) => r.data);
 
+export const favoriteProduct = (id) =>
+  api.post(`/products/${id}/favorite/`).then((r) => r.data);
+
+export const unfavoriteProduct = (id) =>
+  api.post(`/products/${id}/unfavorite/`).then((r) => r.data);
+
 // provisional: en el Paso 8 lo reemplaza /dashboard/summary/
 export async function fetchStockSummary() {
   const [bajo, agotado] = await Promise.all([
