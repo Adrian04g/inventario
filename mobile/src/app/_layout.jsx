@@ -7,11 +7,13 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from '../api/queryClient';
 import { useSession } from '../store/session';
 import { colors } from '../theme';
+import { useOfflineSync } from '../db/useOfflineSync';
 
 export default function RootLayout() {
   const status = useSession((s) => s.status);
   const user = useSession((s) => s.user);
   const init = useSession((s) => s.init);
+  useOfflineSync(status === 'signedIn' ? user : null);
   useEffect(() => { init(); }, [init]);
 
   if (status === 'loading') {

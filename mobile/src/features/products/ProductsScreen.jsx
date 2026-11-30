@@ -46,6 +46,7 @@ const ProductRow = memo(function ProductRow({ product, onToggleFavorite, favorit
 
 export default function ProductsScreen() {
   const user = useSession((state) => state.user);
+  const businessId = user?.business?.id;
   const queryClient = useQueryClient();
   const [text, setText] = useState('');
   const search = useDebounce(text.trim());
@@ -53,8 +54,9 @@ export default function ProductsScreen() {
   const hideFavoriteError = useCallback(() => setFavoriteError(null), []);
 
   const q = useInfiniteQuery({
-    queryKey: ['products', { search }],
-    queryFn: ({ pageParam }) => fetchProducts({ page: pageParam, search }),
+    queryKey: ['products', businessId, { search }],
+    queryFn: ({ pageParam }) => fetchProducts({ page: pageParam, search, businessId }),
+    networkMode: 'always',
     initialPageParam: 1,
     getNextPageParam: (last, pages) => (last.next ? pages.length + 1 : undefined),
   });

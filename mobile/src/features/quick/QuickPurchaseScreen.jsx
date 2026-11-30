@@ -3,22 +3,34 @@ import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { fetchProducts, fetchQuickProducts } from '../../api/products';
-import { undoMovements } from '../../api/movements';
 import { invalidarInventario } from '../../api/queryClient';
 import { mensajeDeError } from '../../api/errors';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
+import { OfflineBanner } from '../../components/OfflineBanner';
 import { Toast } from '../../components/Toast';
 import * as cart from '../../domain/cart';
 import { useQuickCart } from '../../store/quickCart';
+import { useOfflineSync as useOfflineSyncStore } from '../../store/offlineSync';
+import { useSession } from '../../store/session';
 import { colors, font, space } from '../../theme';
 import { useDebounce } from '../products/useDebounce';
 import { QuantityModal } from './QuantityModal';
 import { QuickCard } from './QuickCard';
-import { saveQuick } from './quickService';
+import { saveQuick, undoQuick } from './quickService';
+import { refreshOutboxSummary, retryOutboxNow } from '../../db/syncService';
 
 export default function QuickPurchaseScreen() {
   const { items, add, remove, setQty, keepOnly } = useQuickCart();
+  const user = useSession((state) => state.user);
+  const owner = { userId: user?.id, businessId: user?.business?.id };
+  const isConnected = useOfflineSyncStore((state) => state.isConnected);
+  const isSyncing = useOfflineSyncStore((state) => state.isSyncing);
+  const pending = useOfflineSyncStore((state) => state.pending);
+  const failed = useOfflineSyncStore((state) => state.failed);
+  const failedItems = useOfflineSyncStore((state) => state.failedItems);
+  const warnings = useOfflineSyncStore((state) => state.warnings);
+  const syncError = useOfflineSyncStore((state) => state.error);
   const { width: ancho } = useWindowDimensions();
   const cardWidth = (ancho - space.lg * 2 - space.md) / 2;
 
@@ -29,36 +41,47 @@ export default function QuickPurchaseScreen() {
   const [error, setError] = useState('');
   const hideToast = useCallback(() => setToast(null), []);
 
-  const quick = useQuery({ queryKey: ['quick-products'], queryFn: fetchQuickProducts });
+  const quick = useQuery({
+    queryKey: ['quick-products', owner.businessId],
+    queryFn: () => fetchQuickProducts({ businessId: owner.businessId }),
+    networkMode: 'always',
+  });
   const found = useQuery({
-    queryKey: ['product-search', search],
-    queryFn: () => fetchProducts({ search }).then((d) => d.results),
+    queryKey: ['product-search', owner.businessId, search],
+    queryFn: () => fetchProducts({ search, businessId: owner.businessId }).then((d) => d.results),
+    networkMode: 'always',
     enabled: search.length > 0,
   });
   const active = search ? found : quick;
 
   const save = useMutation({
-    mutationFn: () => saveQuick({ lines: cart.lines(items) }),
-    onSuccess: ({ movements, accepted, rejected, warnings }) => {
-      const rechazados = new Set(rejected.map((r) => r.id));
-      keepOnly(movements.filter((m) => rechazados.has(m.id)).map((m) => m.productId));
-      invalidarInventario();
-      if (accepted.length) {
-        setToast({
-          ids: accepted,
-          message: warnings.length ? 'Venta registrada. Ojo: algún producto quedó en negativo.' : 'Venta registrada',
-        });
-      }
-      if (rejected.length) setError(`${rejected.length} producto(s) no se pudieron guardar: ${rejected[0].detail}`);
+    mutationFn: () => saveQuick({ lines: cart.lines(items), owner }),
+    networkMode: 'always',
+    onSuccess: ({ movements }) => {
+      keepOnly([]);
+      setToast({
+        ids: movements.map((movement) => movement.id),
+        message: isConnected === false
+          ? 'Venta guardada en este teléfono.'
+          : 'Venta guardada. Sincronizando...',
+      });
     },
     onError: (e) => setError(mensajeDeError(e)),
   });
 
   const undo = useMutation({
-    mutationFn: (ids) => undoMovements(ids),
+    mutationFn: (ids) => undoQuick(ids, owner),
     onSuccess: (res) => {
-      invalidarInventario();
-      setToast({ message: res.rejected.length ? 'Ya no se pudo deshacer.' : 'Listo, se deshizo.' });
+      if (res.serverUndone) invalidarInventario();
+      refreshOutboxSummary(owner).catch((e) => setError(mensajeDeError(e)));
+      const errorMessage = res.rejected[0]?.detail;
+      const retryableIds = res.rejected.filter((item) => item.retryable).map((item) => item.id);
+      setToast({
+        ...(retryableIds.length ? { ids: retryableIds } : {}),
+        message: errorMessage
+          ? `No se pudo deshacer: ${errorMessage}`
+          : 'Listo, se deshizo.',
+      });
     },
     onError: (e) => setToast({ message: mensajeDeError(e) }),
   });
@@ -80,6 +103,16 @@ export default function QuickPurchaseScreen() {
 
   return (
     <View style={s.screen}>
+      <OfflineBanner
+        connected={isConnected}
+        syncing={isSyncing}
+        pending={pending}
+        failed={failed}
+        failedItems={failedItems}
+        warnings={warnings}
+        error={syncError}
+        onRetry={() => retryOutboxNow(owner).catch((e) => setError(mensajeDeError(e)))}
+      />
       <TextInput
         style={s.search} value={text} onChangeText={setText} autoCorrect={false}
         placeholder="Buscar producto" placeholderTextColor={colors.muted} accessibilityLabel="Buscar producto"
@@ -123,7 +156,7 @@ export default function QuickPurchaseScreen() {
       />
       {toast ? (
         <Toast message={toast.message} onHide={hideToast}
-          actionLabel={toast.ids ? 'Deshacer' : undefined}
+          actionLabel={toast.ids?.length ? 'Deshacer' : undefined}
           onAction={() => { const ids = toast.ids; setToast(null); undo.mutate(ids); }}
           duration={toast.ids ? 10000 : 4000} />
       ) : null}
