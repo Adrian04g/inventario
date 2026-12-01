@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     'apps.users',
     'apps.movements',
     'apps.inventory',
+    'apps.reports',
     'rest_framework_simplejwt.token_blacklist',
 ]
 
