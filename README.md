@@ -13,6 +13,13 @@ Aplicación multiplataforma para pequeños negocios: API con Django REST Framewo
   - [3. Panel web](#3-panel-web)
   - [4. Aplicación móvil](#4-aplicación-móvil)
 - [Pruebas](#pruebas)
+- [Paso 9: pruebas, CI y publicación](#paso-9-pruebas-ci-y-publicación)
+  - [1. Validar antes de publicar](#1-validar-antes-de-publicar)
+  - [2. Activar CI en GitHub](#2-activar-ci-en-github)
+  - [3. Publicar API y PostgreSQL en Render](#3-publicar-api-y-postgresql-en-render)
+  - [4. Publicar el panel en Vercel](#4-publicar-el-panel-en-vercel)
+  - [5. Generar e instalar el APK con EAS](#5-generar-e-instalar-el-apk-con-eas)
+  - [6. Ensayar y grabar la presentación](#6-ensayar-y-grabar-la-presentación)
 - [Solución de problemas](#solución-de-problemas)
 - [API principal](#api-principal)
 - [Estructura](#estructura)
@@ -204,6 +211,166 @@ npx expo lint
 ```
 
 Las pruebas móviles pasan actualmente. `npx expo lint` todavía reporta errores existentes en pantallas y archivos de prueba; por eso, hoy no es una verificación limpia del proyecto.
+
+## Paso 9: pruebas, CI y publicación
+
+Orden recomendado: **validar localmente → subir a GitHub y revisar CI → desplegar la API y su base de datos en Render → desplegar la web en Vercel → generar e instalar el APK de prueba con EAS → ensayar una demo de punta a punta**.
+
+Las cuentas de GitHub, Render, Vercel y Expo/EAS, aceptar términos, elegir planes, registrar dominios y autorizar servicios son pasos que debes confirmar tú desde sus sitios. No guardes contraseñas, tokens, claves de firma ni archivos `.env` en este repositorio.
+
+### 1. Validar antes de publicar
+
+Desde la raíz, ejecuta cada bloque en su carpeta:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe manage.py check
+.\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+```powershell
+cd web
+npm ci
+npm run lint
+npm run build
+```
+
+```powershell
+cd mobile
+npm ci
+npm test -- --runInBand
+```
+
+No uses `npx expo lint` como condición de publicación todavía: el lint general móvil informa problemas existentes que no están corregidos en esta fase. Los tests móviles sí se ejecutan en CI. Antes de generar el APK, confirma en el teléfono que compra rápida, deshacer y sincronización tras reconectar funcionan.
+
+### 2. Activar CI en GitHub
+
+El workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) ejecuta tres trabajos paralelos cuando se hace push, se abre un pull request o se inicia manualmente:
+
+1. **Backend:** inicia PostgreSQL 16, verifica Django, detecta migraciones sin guardar y ejecuta pytest.
+2. **Web:** instala con `npm ci`, ejecuta Oxlint y genera el build de Vite.
+3. **Móvil:** instala con `npm ci` y corre Jest.
+
+Para activarlo:
+
+1. Crea un repositorio remoto en GitHub, si aún no existe, y sube esta rama.
+2. Abre la pestaña **Actions** del repositorio y confirma que los tres trabajos terminen en verde. CI no necesita los `.env` locales ni credenciales de producción; usa una base PostgreSQL aislada para tests.
+3. En **Settings → Rules → Rulesets** (o las reglas de protección de rama), configura la rama principal para exigir que pasen los tres trabajos antes de fusionar cambios. Los nombres visibles son `Backend tests`, `Web lint and build` y `Mobile tests`.
+4. Repite el ciclo en cada cambio: rama/PR → CI verde → merge.
+
+El workflow valida y prueba; no publica por sí solo ni sube secretos. Vercel y Render pueden desplegar automáticamente al conectar el mismo repositorio con sus servicios.
+
+### 3. Publicar API y PostgreSQL en Render
+
+La aplicación Django está en `backend/`; Gunicorn ya está incluido en `backend/requirements.txt`. En Render crea primero PostgreSQL y después un Web Service:
+
+1. Sube el código a GitHub y verifica que CI pase.
+2. En Render, elige **New → PostgreSQL**. Pon la base de datos y el servicio web en la **misma región**. Guarda el nombre de la base, usuario, contraseña, host interno y puerto desde **Connect**; usa los datos internos para que el servicio de Render se conecte por su red privada.
+3. En **New → Web Service**, conecta el repositorio y establece:
+
+   | Campo | Valor |
+   | --- | --- |
+   | Root Directory | `backend` |
+   | Runtime | Python 3 |
+   | Build Command | `pip install -r requirements.txt` |
+   | Start Command (demo de una instancia) | `python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT` |
+   | Health Check Path | `/admin/login/` |
+
+   Si tu plan ofrece **Pre-Deploy Command**, es preferible ejecutar ahí `python manage.py migrate --noinput` y dejar como Start Command solamente `gunicorn config.wsgi:application --bind 0.0.0.0:$PORT`. La migración dentro del arranque es para el despliegue sencillo de una sola instancia; para escalar, migra una sola vez antes de cambiar de versión.
+
+4. En **Environment**, configura estas variables. Render genera `SECRET_KEY`; no copies una clave real al README ni al repositorio.
+
+   | Variable | Valor |
+   | --- | --- |
+   | `SECRET_KEY` | Genera un valor secreto y aleatorio desde Render |
+   | `DEBUG` | `False` |
+   | `ALLOWED_HOSTS` | El hostname del servicio, p. ej. `inventario-api.onrender.com` (sin `https://`) |
+   | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` por ahora; luego añade el origen de producción de Vercel |
+   | `DB_NAME` | Nombre de la base de datos de Render |
+   | `DB_USER` | Usuario de la base de datos de Render |
+   | `DB_PASSWORD` | Contraseña de la base de datos de Render |
+   | `DB_HOST` | Host **interno** de la base de datos |
+   | `DB_PORT` | Puerto de la base (normalmente `5432`) |
+
+   Se usan las variables `DB_*` que ya entiende Django en este proyecto; no pongas la URL completa de PostgreSQL en `DB_HOST`.
+5. Despliega y abre los logs. Confirma que las migraciones terminan y Gunicorn escucha en `0.0.0.0:$PORT`.
+6. Valida `https://<servicio>.onrender.com/admin/login/` (debe responder) y luego crea el propietario mediante `POST https://<servicio>.onrender.com/api/auth/register/`, usando un cliente HTTP y una contraseña nueva. No registres credenciales reales de clientes durante pruebas públicas.
+7. Guarda la URL base de API: `https://<servicio>.onrender.com/api`. La necesitarás en Vercel y EAS.
+
+**Costos y persistencia:** revisa los planes y límites vigentes antes de crear recursos. A la fecha de esta guía, la documentación de Render indica que sus bases PostgreSQL gratuitas expiran a los 30 días; no uses una base gratuita temporal para datos que debas conservar. Los servicios gratuitos también pueden suspenderse o arrancar lentamente tras inactividad.
+
+### 4. Publicar el panel en Vercel
+
+El frontend es una SPA de Vite en `web/`; [`web/vercel.json`](web/vercel.json) reescribe las rutas del cliente a `index.html` para que abrir `/` o `/login` directamente no devuelva 404.
+
+1. En Vercel, elige **Add New → Project** e importa el mismo repositorio de GitHub.
+2. Configura **Root Directory** como `web`. Selecciona Vite si Vercel no lo detecta.
+3. Confirma **Build Command** `npm run build` y **Output Directory** `dist`.
+4. Añade `VITE_API_URL` con la URL HTTPS de la API de Render, incluyendo `/api`, por ejemplo `https://inventario-api.onrender.com/api`. No pongas una barra extra al final.
+5. Despliega. Al terminar, copia el dominio de producción de Vercel.
+6. Vuelve a Render y cambia `CORS_ALLOWED_ORIGINS` para permitir exactamente ese origen, por ejemplo `https://inventario-demo.vercel.app` (sin `/`). Conserva `http://localhost:5173` si también necesitas desarrollo local. Guarda el cambio para que Render redespliegue.
+7. Vuelve a Vercel y usa **Redeploy** para asegurar que la variable de entorno se incluya en el build. Prueba iniciar sesión como propietario, actualizar el dashboard y recargar una ruta directamente.
+
+Vercel crea previews para ramas y pull requests conectados a Git. Las previews no quedan autorizadas automáticamente por CORS: si necesitas probar una, añade su origen exacto a la configuración del backend y luego restáuralo a los orígenes permitidos.
+
+### 5. Generar e instalar el APK con EAS
+
+El archivo [`mobile/eas.json`](mobile/eas.json) define `preview` como APK Android instalable internamente y `production` como build de tienda. Para el APK de presentación no necesitas publicarlo en Google Play.
+
+1. En el teléfono de pruebas, desinstala cualquier build anterior si tiene un identificador de paquete diferente. Primero valida con Expo Go si no has probado aún el API remoto.
+2. En PowerShell:
+
+   ```powershell
+   cd mobile
+   npx eas-cli@latest login
+   npx eas-cli@latest whoami
+   npx eas-cli@latest build:configure --platform android
+   ```
+
+3. Al configurar el proyecto, inicia sesión con tu propia cuenta Expo, vincula o crea el proyecto EAS y define el identificador Android si el CLI lo solicita. Escoge un identificador de paquete único en formato dominio inverso (por ejemplo, `com.tuempresa.inventario`). Ese identificador es una decisión de publicación: no copies el ejemplo literalmente ni lo cambies después de distribuir a usuarios.
+4. En Expo, abre el proyecto y entra a **Environment variables**. Crea `EXPO_PUBLIC_API_URL` para el ambiente `preview` con la URL HTTPS de Render completa hasta `/api`. Crea también la variable en `production` si luego harás un build para tiendas.
+5. Construye el APK:
+
+   ```powershell
+   npx eas-cli@latest build --platform android --profile preview
+   ```
+
+6. Sigue el enlace de EAS hasta que el build termine. Descarga el APK en el teléfono e instálalo. Android puede pedir permiso para instalar aplicaciones desde esa fuente; confirma solo si descargaste el artefacto desde tu proyecto EAS.
+7. Prueba el APK instalado **sin Metro ni Expo Go**: login, catálogo, venta conectada, modo avión, guardar una o más ventas, reconectar, verificar que no se dupliquen y probar el dashboard web con los mismos datos.
+8. Archiva enlace y número de build. Para Google Play, usa el perfil `production`, que por defecto genera AAB; publicar requiere cuenta de desarrollador y una ronda separada de pruebas.
+
+`EXPO_PUBLIC_API_URL` queda incorporada en el bundle y puede ser leída por cualquiera que inspeccione la aplicación. La URL del API no es un secreto; nunca pongas contraseñas, claves privadas o tokens de servidor en una variable `EXPO_PUBLIC_*`.
+
+### 6. Ensayar y grabar la presentación
+
+Ensaya una demo corta de aproximadamente cuatro minutos, con una cuenta de prueba y datos preparados:
+
+1. **Contexto (20–30 s):** problema de inventario y solución para un pequeño negocio.
+2. **Móvil (1 min):** muestra productos/favoritos y registra varias unidades con Compra rápida.
+3. **Offline (1 min):** con el catálogo ya cargado, activa modo avión, registra una venta, muestra que queda pendiente y reconecta para observar su sincronización.
+4. **Dashboard (45 s):** abre Vercel con el usuario propietario y muestra el stock y el movimiento actualizados.
+5. **Cierre (20–30 s):** destaca separación por roles/negocio, idempotencia y siguientes pasos aún no implementados.
+
+Antes del ensayo: prueba el APK y ambos sitios desde cero, confirma que no dependan del servidor de desarrollo, prepara datos que se vean bien, revisa que los deploys estén activos y lleva un video corto de respaldo. No enseñes secretos del panel de Render/EAS ni datos personales. Si Render duerme el servicio gratuito, despiértalo antes de iniciar la demo y espera a que el health check responda.
+
+### Revisión final de Paso 9
+
+- [ ] GitHub CI verde para backend, web y móvil.
+- [ ] Reglas de rama configuradas para exigir checks.
+- [ ] API Render conectada a PostgreSQL y con secretos solo en Environment.
+- [ ] CORS solo permite los orígenes necesarios.
+- [ ] Panel Vercel inicia sesión y funciona al recargar rutas.
+- [ ] APK EAS instalado y probado sin Metro.
+- [ ] Venta offline sincroniza una sola vez y se ve en el dashboard.
+- [ ] Demo ensayada y video de respaldo disponible.
+
+### Documentación oficial consultada
+
+- [Render: desplegar Django](https://render.com/docs/deploy-django), [web services](https://render.com/docs/web-services), [PostgreSQL](https://render.com/docs/postgresql-creating-connecting) y [límites del plan gratuito](https://render.com/docs/free).
+- [Vercel: Vite](https://vercel.com/docs/frameworks/frontend/vite), [despliegues desde Git](https://vercel.com/docs/git) y [configuración `vercel.json`](https://vercel.com/docs/project-configuration/vercel-json).
+- [Expo: crear un build EAS](https://docs.expo.dev/build/setup/), [configurar `eas.json`](https://docs.expo.dev/build/eas-json/) y [generar APKs](https://docs.expo.dev/build-reference/apk/), [variables de entorno EAS](https://docs.expo.dev/eas/environment-variables/).
+- [GitHub Actions: construir y probar Python](https://docs.github.com/en/actions/tutorials/build-and-test-code/python).
 
 ## Solución de problemas
 
