@@ -273,7 +273,7 @@ La aplicación Django está en `backend/`; Gunicorn ya está incluido en `backen
    | --- | --- |
    | Root Directory | `backend` |
    | Runtime | Python 3 |
-   | Build Command | `pip install -r requirements.txt` |
+   | Build Command | `pip install -r requirements.txt && python manage.py collectstatic --noinput` |
    | Start Command (demo de una instancia) | `python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT` |
    | Health Check Path | `/admin/login/` |
 
