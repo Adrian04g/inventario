@@ -16,7 +16,7 @@ Aplicación multiplataforma para pequeños negocios: API con Django REST Framewo
 - [Paso 9: pruebas, CI y publicación](#paso-9-pruebas-ci-y-publicación)
   - [1. Validar antes de publicar](#1-validar-antes-de-publicar)
   - [2. Activar CI en GitHub](#2-activar-ci-en-github)
-  - [3. Publicar API y PostgreSQL en Render](#3-publicar-api-y-postgresql-en-render)
+  - [3. Publicar API Django en Vercel y PostgreSQL en Supabase](#3-publicar-api-django-en-vercel-y-postgresql-en-supabase)
   - [4. Publicar el panel en Vercel](#4-publicar-el-panel-en-vercel)
   - [5. Generar e instalar el APK con EAS](#5-generar-e-instalar-el-apk-con-eas)
   - [6. Ensayar y grabar la presentación](#6-ensayar-y-grabar-la-presentación)
@@ -28,12 +28,12 @@ Aplicación multiplataforma para pequeños negocios: API con Django REST Framewo
 ## Qué incluye
 
 - Registro e inicio de sesión con JWT, roles de propietario y operador, y separación de datos por negocio.
-- Administración de productos, favoritos, categorías y proveedores.
-- Compras detalladas, movimientos de inventario, ajustes y opción de deshacer ventas rápidas recientes.
-- Compra rápida móvil con catálogo local, outbox persistente SQLite y sincronización idempotente al recuperar la conexión.
-- Panel web del propietario con valor estimado del inventario, alertas de stock, resumen y tendencia de compras y últimos movimientos.
+- Catálogo de productos con favoritos, categorías, proveedores y foto opcional; las tarjetas de Compra rápida muestran la foto del producto cuando está configurada.
+- Compra rápida móvil con catálogo local, outbox persistente SQLite, sincronización idempotente y opción de deshacer ventas recientes. Las ventas se guardan como movimientos de salida, no como compras.
+- Abastecimiento con compras detalladas, entradas de stock, ajustes y movimientos de inventario.
+- Panel web del propietario con resumen del inventario y vistas para crear, consultar y editar productos; registrar, consultar y anular compras; y crear, consultar y activar o desactivar usuarios operadores.
 
-El panel no reemplaza Django Admin y, por ahora, no incluye todas las secciones administrativas o reportes indicados como trabajo futuro en el plan.
+El panel no reemplaza Django Admin. Las categorías y los proveedores se pueden seleccionar en los formularios, pero todavía no tienen vistas web propias de administración; tampoco están incluidos todos los reportes del plan.
 
 ## Tecnologías
 
@@ -214,9 +214,9 @@ Las pruebas móviles pasan actualmente. `npx expo lint` todavía reporta errores
 
 ## Paso 9: pruebas, CI y publicación
 
-Orden recomendado: **validar localmente → subir a GitHub y revisar CI → desplegar la API y su base de datos en Render → desplegar la web en Vercel → generar e instalar el APK de prueba con EAS → ensayar una demo de punta a punta**.
+Orden recomendado: **validar localmente → subir a GitHub y revisar CI → crear la base de datos en Supabase → desplegar la API Django en Vercel → desplegar el panel web en Vercel → generar e instalar el APK de prueba con EAS → ensayar una demo de punta a punta**.
 
-Las cuentas de GitHub, Render, Vercel y Expo/EAS, aceptar términos, elegir planes, registrar dominios y autorizar servicios son pasos que debes confirmar tú desde sus sitios. No guardes contraseñas, tokens, claves de firma ni archivos `.env` en este repositorio.
+Las cuentas de GitHub, Supabase, Vercel y Expo/EAS, aceptar términos, elegir planes, registrar dominios y autorizar servicios son pasos que debes confirmar tú desde sus sitios. No guardes contraseñas, tokens, claves de firma ni archivos `.env` en este repositorio.
 
 ### 1. Validar antes de publicar
 
@@ -259,46 +259,35 @@ Para activarlo:
 3. En **Settings → Rules → Rulesets** (o las reglas de protección de rama), configura la rama principal para exigir que pasen los tres trabajos antes de fusionar cambios. Los nombres visibles son `Backend tests`, `Web lint and build` y `Mobile tests`.
 4. Repite el ciclo en cada cambio: rama/PR → CI verde → merge.
 
-El workflow valida y prueba; no publica por sí solo ni sube secretos. Vercel y Render pueden desplegar automáticamente al conectar el mismo repositorio con sus servicios.
+El workflow valida y prueba; no publica por sí solo ni sube secretos. Vercel puede desplegar automáticamente al conectar el mismo repositorio con sus servicios.
 
-### 3. Publicar API y PostgreSQL en Render
+### 3. Publicar API Django en Vercel y PostgreSQL en Supabase
 
-La aplicación Django está en `backend/`; Gunicorn ya está incluido en `backend/requirements.txt`. En Render crea primero PostgreSQL y después un Web Service:
+El backend Django está en `backend/`. Vercel detecta `manage.py` y `WSGI_APPLICATION = 'config.wsgi.application'`, y lo ejecuta como una Vercel Function. Supabase aloja PostgreSQL; para la función serverless usa el **Transaction pooler** de Supabase en lugar de una conexión directa persistente.
 
 1. Sube el código a GitHub y verifica que CI pase.
-2. En Render, elige **New → PostgreSQL**. Pon la base de datos y el servicio web en la **misma región**. Guarda el nombre de la base, usuario, contraseña, host interno y puerto desde **Connect**; usa los datos internos para que el servicio de Render se conecte por su red privada.
-3. En **New → Web Service**, conecta el repositorio y establece:
-
-   | Campo | Valor |
-   | --- | --- |
-   | Root Directory | `backend` |
-   | Runtime | Python 3 |
-   | Build Command | `pip install -r requirements.txt && python manage.py collectstatic --noinput` |
-   | Start Command (demo de una instancia) | `python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT` |
-   | Health Check Path | `/admin/login/` |
-
-   Si tu plan ofrece **Pre-Deploy Command**, es preferible ejecutar ahí `python manage.py migrate --noinput` y dejar como Start Command solamente `gunicorn config.wsgi:application --bind 0.0.0.0:$PORT`. La migración dentro del arranque es para el despliegue sencillo de una sola instancia; para escalar, migra una sola vez antes de cambiar de versión.
-
-4. En **Environment**, configura estas variables. Render genera `SECRET_KEY`; no copies una clave real al README ni al repositorio.
+2. En Supabase crea un proyecto PostgreSQL. Elige una región cercana a la región de ejecución de Vercel y conserva la contraseña de la base en un gestor seguro.
+3. En Vercel, crea un proyecto para el backend e importa el repositorio. Configura **Root Directory** como `backend`. Vercel detecta Django desde `manage.py`; no uses el `web/vercel.json` para este proyecto. La configuración actual de Django usa WhiteNoise y `STATIC_ROOT`; Vercel recopila los archivos estáticos durante el build.
+4. En Vercel → **Settings → Environment Variables**, agrega las variables del backend para Production. Configura Preview solo si usarás una base de Supabase de prueba separada; no conectes previews a la base de producción.
 
    | Variable | Valor |
    | --- | --- |
-   | `SECRET_KEY` | Genera un valor secreto y aleatorio desde Render |
+   | `SECRET_KEY` | Clave aleatoria, privada y distinta de la clave local |
    | `DEBUG` | `False` |
-   | `ALLOWED_HOSTS` | El hostname del servicio, p. ej. `inventario-api.onrender.com` (sin `https://`) |
-   | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` por ahora; luego añade el origen de producción de Vercel |
-   | `DB_NAME` | Nombre de la base de datos de Render |
-   | `DB_USER` | Usuario de la base de datos de Render |
-   | `DB_PASSWORD` | Contraseña de la base de datos de Render |
-   | `DB_HOST` | Host **interno** de la base de datos |
-   | `DB_PORT` | Puerto de la base (normalmente `5432`) |
+   | `ALLOWED_HOSTS` | Hostname exacto del API en Vercel, sin `https://` |
+   | `CORS_ALLOWED_ORIGINS` | Origen exacto del panel web, p. ej. `https://inventario-demo.vercel.app`; sin `/` al final |
+   | `DB_NAME` | Nombre de base que muestra Supabase; normalmente `postgres` |
+   | `DB_USER` | Usuario que muestra **Connect → Transaction pooler**, normalmente `postgres.<PROJECT_REF>` |
+   | `DB_PASSWORD` | Contraseña de PostgreSQL de Supabase |
+   | `DB_HOST` | Host de **Connect → Transaction pooler** |
+   | `DB_PORT` | Puerto del Transaction pooler, normalmente `6543` |
 
-   Se usan las variables `DB_*` que ya entiende Django en este proyecto; no pongas la URL completa de PostgreSQL en `DB_HOST`.
-5. Despliega y abre los logs. Confirma que las migraciones terminan y Gunicorn escucha en `0.0.0.0:$PORT`.
-6. Valida `https://<servicio>.onrender.com/admin/login/` (debe responder) y luego crea el propietario mediante `POST https://<servicio>.onrender.com/api/auth/register/`, usando un cliente HTTP y una contraseña nueva. No registres credenciales reales de clientes durante pruebas públicas.
-7. Guarda la URL base de API: `https://<servicio>.onrender.com/api`. La necesitarás en Vercel y EAS.
+   Copia host, usuario, base y puerto desde **Connect** en Supabase; no los deduzcas ni guardes la cadena de conexión o contraseña en Git. El proyecto Django lee las variables `DB_*` por separado, no una variable `DATABASE_URL`.
+5. Despliega el proyecto y revisa los logs de compilación y ejecución. Aplica las migraciones desde un entorno administrativo seguro, no desde cada petición de una Vercel Function. Para esta tarea usa la conexión directa de Supabase o el **Session pooler** si el entorno no tiene IPv6; configura las variables `DB_*` para esa conexión y ejecuta `python manage.py migrate --noinput` una vez por cada cambio de esquema.
+6. Valida `https://<api>.vercel.app/admin/login/` y una ruta de API. Crea el propietario con `POST https://<api>.vercel.app/api/auth/register/` usando datos de prueba y una contraseña nueva; no registres credenciales reales durante pruebas públicas.
+7. Guarda la URL base de API, por ejemplo `https://inventario-api.vercel.app/api`. La usarás en el panel y en EAS.
 
-**Costos y persistencia:** revisa los planes y límites vigentes antes de crear recursos. A la fecha de esta guía, la documentación de Render indica que sus bases PostgreSQL gratuitas expiran a los 30 días; no uses una base gratuita temporal para datos que debas conservar. Los servicios gratuitos también pueden suspenderse o arrancar lentamente tras inactividad.
+Revisa los límites, pausas, backups y políticas de retención del plan de Supabase antes de alojar datos que debas conservar. El filesystem de una Vercel Function no es almacenamiento persistente: los datos de la aplicación deben guardarse en PostgreSQL u otro almacenamiento administrado.
 
 ### 4. Publicar el panel en Vercel
 
@@ -307,9 +296,9 @@ El frontend es una SPA de Vite en `web/`; [`web/vercel.json`](web/vercel.json) r
 1. En Vercel, elige **Add New → Project** e importa el mismo repositorio de GitHub.
 2. Configura **Root Directory** como `web`. Selecciona Vite si Vercel no lo detecta.
 3. Confirma **Build Command** `npm run build` y **Output Directory** `dist`.
-4. Añade `VITE_API_URL` con la URL HTTPS de la API de Render, incluyendo `/api`, por ejemplo `https://inventario-api.onrender.com/api`. No pongas una barra extra al final.
+4. Añade `VITE_API_URL` con la URL HTTPS del API de Vercel, incluyendo `/api`, por ejemplo `https://inventario-api.vercel.app/api`. No pongas una barra extra al final.
 5. Despliega. Al terminar, copia el dominio de producción de Vercel.
-6. Vuelve a Render y cambia `CORS_ALLOWED_ORIGINS` para permitir exactamente ese origen, por ejemplo `https://inventario-demo.vercel.app` (sin `/`). Conserva `http://localhost:5173` si también necesitas desarrollo local. Guarda el cambio para que Render redespliegue.
+6. Vuelve al proyecto del API en Vercel y configura `CORS_ALLOWED_ORIGINS` para permitir exactamente el origen del panel, por ejemplo `https://inventario-demo.vercel.app` (sin `/`). Conserva `http://localhost:5173` si también necesitas desarrollo local. Guarda el cambio y redespliega el API.
 7. Vuelve a Vercel y usa **Redeploy** para asegurar que la variable de entorno se incluya en el build. Prueba iniciar sesión como propietario, actualizar el dashboard y recargar una ruta directamente.
 
 Vercel crea previews para ramas y pull requests conectados a Git. Las previews no quedan autorizadas automáticamente por CORS: si necesitas probar una, añade su origen exacto a la configuración del backend y luego restáuralo a los orígenes permitidos.
@@ -329,7 +318,7 @@ El archivo [`mobile/eas.json`](mobile/eas.json) define `preview` como APK Androi
    ```
 
 3. Al configurar el proyecto, inicia sesión con tu propia cuenta Expo, vincula o crea el proyecto EAS y define el identificador Android si el CLI lo solicita. Escoge un identificador de paquete único en formato dominio inverso (por ejemplo, `com.tuempresa.inventario`). Ese identificador es una decisión de publicación: no copies el ejemplo literalmente ni lo cambies después de distribuir a usuarios.
-4. En Expo, abre el proyecto y entra a **Environment variables**. Crea `EXPO_PUBLIC_API_URL` para el ambiente `preview` con la URL HTTPS de Render completa hasta `/api`. Crea también la variable en `production` si luego harás un build para tiendas.
+4. En Expo, abre el proyecto y entra a **Environment variables**. Crea `EXPO_PUBLIC_API_URL` para el ambiente `preview` con la URL HTTPS del API de Vercel completa hasta `/api`. Crea también la variable en `production` si luego harás un build para tiendas.
 5. Construye el APK:
 
    ```powershell
@@ -352,13 +341,13 @@ Ensaya una demo corta de aproximadamente cuatro minutos, con una cuenta de prueb
 4. **Dashboard (45 s):** abre Vercel con el usuario propietario y muestra el stock y el movimiento actualizados.
 5. **Cierre (20–30 s):** destaca separación por roles/negocio, idempotencia y siguientes pasos aún no implementados.
 
-Antes del ensayo: prueba el APK y ambos sitios desde cero, confirma que no dependan del servidor de desarrollo, prepara datos que se vean bien, revisa que los deploys estén activos y lleva un video corto de respaldo. No enseñes secretos del panel de Render/EAS ni datos personales. Si Render duerme el servicio gratuito, despiértalo antes de iniciar la demo y espera a que el health check responda.
+Antes del ensayo: prueba el APK y ambos sitios desde cero, confirma que no dependan del servidor de desarrollo, prepara datos que se vean bien, revisa que los deploys estén activos y lleva un video corto de respaldo. No enseñes secretos de los paneles de Vercel, Supabase o EAS ni datos personales. Confirma que el proyecto de Supabase esté activo y que el API de Vercel pueda conectarse a la base antes de iniciar la demo.
 
 ### Revisión final de Paso 9
 
 - [ ] GitHub CI verde para backend, web y móvil.
 - [ ] Reglas de rama configuradas para exigir checks.
-- [ ] API Render conectada a PostgreSQL y con secretos solo en Environment.
+- [ ] API Django en Vercel conectada a PostgreSQL de Supabase y con secretos solo en Environment.
 - [ ] CORS solo permite los orígenes necesarios.
 - [ ] Panel Vercel inicia sesión y funciona al recargar rutas.
 - [ ] APK EAS instalado y probado sin Metro.
@@ -367,7 +356,8 @@ Antes del ensayo: prueba el APK y ambos sitios desde cero, confirma que no depen
 
 ### Documentación oficial consultada
 
-- [Render: desplegar Django](https://render.com/docs/deploy-django), [web services](https://render.com/docs/web-services), [PostgreSQL](https://render.com/docs/postgresql-creating-connecting) y [límites del plan gratuito](https://render.com/docs/free).
+- [Vercel: desplegar Django](https://vercel.com/docs/frameworks/full-stack/django) y [variables de entorno](https://vercel.com/docs/environment-variables).
+- [Supabase: conectar a PostgreSQL](https://supabase.com/docs/guides/database/connecting-to-postgres) y [pooling de conexiones](https://supabase.com/docs/guides/database/connecting-to-postgres/pooling-and-limits).
 - [Vercel: Vite](https://vercel.com/docs/frameworks/frontend/vite), [despliegues desde Git](https://vercel.com/docs/git) y [configuración `vercel.json`](https://vercel.com/docs/project-configuration/vercel-json).
 - [Expo: crear un build EAS](https://docs.expo.dev/build/setup/), [configurar `eas.json`](https://docs.expo.dev/build/eas-json/) y [generar APKs](https://docs.expo.dev/build-reference/apk/), [variables de entorno EAS](https://docs.expo.dev/eas/environment-variables/).
 - [GitHub Actions: construir y probar Python](https://docs.github.com/en/actions/tutorials/build-and-test-code/python).
@@ -389,15 +379,23 @@ Todas las rutas usan el prefijo `/api/`. Las rutas protegidas requieren un token
 | `POST` | `/auth/refresh/` | Renovar JWT |
 | `GET` | `/auth/me/` | Consultar usuario autenticado |
 | `GET`, `POST` | `/products/` | Listar y crear productos |
+| `PATCH` | `/products/{id}/` | Editar datos de un producto |
 | `POST` | `/products/{id}/favorite/` | Marcar producto favorito |
 | `POST` | `/products/{id}/unfavorite/` | Quitar producto de favoritos |
+| `GET`, `POST` | `/categories/` | Consultar y crear categorías |
+| `PATCH` | `/categories/{id}/` | Editar una categoría |
+| `GET`, `POST` | `/suppliers/` | Consultar y crear proveedores |
+| `PATCH` | `/suppliers/{id}/` | Editar un proveedor |
 | `GET`, `POST` | `/purchases/` | Listar y registrar compras |
 | `POST` | `/purchases/{id}/void/` | Anular compra mediante movimientos reversos |
+| `GET`, `POST` | `/users/` | Consultar y crear usuarios del negocio; solo el propietario |
+| `PATCH` | `/users/{id}/` | Actualizar o activar/desactivar un usuario; solo el propietario |
 | `GET` | `/movements/` | Consultar movimientos |
 | `POST` | `/movements/batch/` | Sincronizar ventas rápidas en lote |
+| `POST` | `/movements/adjust/` | Ajustar stock con motivo; solo el propietario |
 | `GET` | `/dashboard/summary/` | Resumen del panel, solo para propietarios |
 
-Los listados están delimitados al negocio del usuario autenticado. Consulta los serializers y ViewSets del backend para filtros y campos aceptados por cada recurso.
+Los listados están delimitados al negocio del usuario autenticado. En el panel, la gestión de usuarios crea operadores y permite activarlos o desactivarlos; el stock no se edita desde el formulario de productos, sino mediante compras, ventas o ajustes. Las compras aumentan el stock y actualizan el costo promedio; las ventas rápidas registradas en `/movements/batch/` son salidas de inventario y no crean registros `Purchase`.
 
 ## Estructura
 
@@ -419,7 +417,8 @@ mobile/
 web/
   src/
     api/          Cliente HTTP
-    features/     Inicio de sesión y dashboard
+    features/     Inicio de sesión, dashboard, productos, abastecimiento y usuarios
+    components/   Estructura compartida del panel
     store/        Sesión web
 ```
 
