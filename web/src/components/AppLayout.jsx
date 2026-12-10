@@ -13,6 +13,7 @@ function Icon({ name }) {
     home: <><path d="m3 10 9-7 9 7" /><path d="M5 9v12h14V9" /><path d="M9 21v-7h6v7" /></>,
     purchases: <><path d="M3 3h2l2.2 11.2a2 2 0 0 0 2 1.6h8.5a2 2 0 0 0 2-1.6L21 8H6" /><circle cx="10" cy="20" r="1" /><circle cx="18" cy="20" r="1" /></>,
     users: <><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="10" cy="7" r="4" /><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></>,
+    products: <><path d="m12 3 9 5-9 5-9-5 9-5Z" /><path d="m3 12 9 5 9-5" /><path d="m3 16 9 5 9-5" /></>,
   };
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
@@ -81,6 +82,9 @@ export default function AppLayout({
           </NavLink>
           <NavLink className={({ isActive }) => `side-link${isActive ? ' active' : ''}`} to="/users">
             <Icon name="users" /> Usuarios
+          </NavLink>
+          <NavLink className={({ isActive }) => `side-link${isActive ? ' active' : ''}`} to="/products">
+            <Icon name="products" /> Productos
           </NavLink>
         </nav>
         <div className="sidebar-business">
