@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const API_URL = import.meta.env.VITEAPIURL;
+const API_URL = import.meta.env.VITE_API_URL;
 const AUTH_ENDPOINT = /\/auth\/(login|refresh)\//;
 
 export const api = axios.create({
