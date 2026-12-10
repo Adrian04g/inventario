@@ -4,10 +4,20 @@ import { useAuthStore } from './store/auth';
 import LoginPage from './features/auth/LoginPage';
 
 const DashboardPage = lazy(() => import('./features/dashboard/DashboardPage'));
+const PurchasesPage = lazy(() => import('./features/purchases/PurchasesPage'));
+const UsersPage = lazy(() => import('./features/users/UsersPage'));
 
 function ProtectedRoute({ children }) {
   const accessToken = useAuthStore((state) => state.accessToken);
   return accessToken ? children : <Navigate to="/login" replace />;
+}
+
+function LazyPage({ children }) {
+  return (
+    <Suspense fallback={<main className="dashboard-content"><div className="dashboard-skeleton" /></main>}>
+      {children}
+    </Suspense>
+  );
 }
 
 export default function App() {
@@ -21,16 +31,9 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
-      <Route
-        path="/"
-        element={(
-          <ProtectedRoute>
-            <Suspense fallback={<main className="dashboard-content"><div className="dashboard-skeleton" /></main>}>
-              <DashboardPage />
-            </Suspense>
-          </ProtectedRoute>
-        )}
-      />
+      <Route path="/" element={<ProtectedRoute><LazyPage><DashboardPage /></LazyPage></ProtectedRoute>} />
+      <Route path="/purchases" element={<ProtectedRoute><LazyPage><PurchasesPage /></LazyPage></ProtectedRoute>} />
+      <Route path="/users" element={<ProtectedRoute><LazyPage><UsersPage /></LazyPage></ProtectedRoute>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

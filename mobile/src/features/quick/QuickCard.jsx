@@ -1,6 +1,6 @@
 // src/features/quick/QuickCard.jsx
 import { memo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatCOP } from '../../domain/format';
 import { colors, font, radius, space } from '../../theme';
 
@@ -17,10 +17,17 @@ export const QuickCard = memo(function QuickCard({ product, quantity, warn, widt
         accessibilityLabel={`${product.nombre}, ${formatCOP(product.precio_venta)}, inventario ${product.stock_actual} ${product.unidad}. Toca para sumar uno, mantén presionado para escribir la cantidad.`}
         style={s.details}
       >
-        <Text style={s.name} numberOfLines={2}>{product.nombre}</Text>
-        <Text style={s.price}>{formatCOP(product.precio_venta)}</Text>
-        <Text style={s.stock}>Stock: {product.stock_actual} {product.unidad}</Text>
-        {warn ? <Text style={s.warn}>Solo hay {product.stock_actual}</Text> : null}
+        <View style={s.detailsRow}>
+          <View style={s.textDetails}>
+            <Text style={s.name} numberOfLines={2}>{product.nombre}</Text>
+            <Text style={s.price}>{formatCOP(product.precio_venta)}</Text>
+            <Text style={s.stock}>Stock: {product.stock_actual} {product.unidad}</Text>
+            {warn ? <Text style={s.warn}>Solo hay {product.stock_actual}</Text> : null}
+          </View>
+          {product.foto_url ? (
+            <Image source={{ uri: product.foto_url }} style={s.productImage} resizeMode="cover" accessible={false} />
+          ) : null}
+        </View>
       </Pressable>
       {quantity > 0 ? (
         <View style={s.stepper}>
@@ -48,10 +55,13 @@ const s = StyleSheet.create({
   },
   cardOn: { borderColor: colors.primary, backgroundColor: colors.okBg },
   details: { flex: 1 },
+  detailsRow: { flex: 1, flexDirection: 'row', gap: space.sm },
+  textDetails: { flex: 1, minWidth: 0 },
   name: { fontSize: font.body, fontWeight: '700', color: colors.text },
   price: { fontSize: font.small, fontWeight: '700', color: colors.primary, marginTop: 2 },
   stock: { fontSize: 13, color: colors.muted, marginTop: 2 },
   warn: { fontSize: 13, fontWeight: '700', color: colors.warnText },
+  productImage: { width: 48, height: 48, borderRadius: radius.sm, backgroundColor: colors.border },
   stepper: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   stepBtn: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   stepTxt: { color: colors.white, fontSize: 28, fontWeight: '700', lineHeight: 32 },

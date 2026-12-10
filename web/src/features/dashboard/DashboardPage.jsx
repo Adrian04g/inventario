@@ -1,7 +1,7 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../api/client';
+import AppLayout from '../../components/AppLayout';
 import { useAuthStore } from '../../store/auth';
 
 const PurchaseTrendChart = lazy(() => import('./PurchaseTrendChart'));
@@ -62,135 +62,43 @@ function MetricCard({ title, value, note, icon, tone }) {
   );
 }
 
-function initials(name = '') {
-  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'U';
-}
-
 export default function DashboardPage() {
   const user = useAuthStore((state) => state.user);
-  const setUser = useAuthStore((state) => state.setUser);
-  const clearSession = useAuthStore((state) => state.clearSession);
-  const navigate = useNavigate();
-  const profile = useQuery({
-    queryKey: ['current-user'],
-    queryFn: () => api.get('/auth/me/').then((response) => response.data),
-    enabled: !user,
-    staleTime: 5 * 60_000,
-  });
-  const currentUser = profile.data;
-  const activeUser = user ?? currentUser;
   const dashboard = useQuery({
     queryKey: ['dashboard-summary'],
     queryFn: () => api.get('/dashboard/summary/').then((response) => response.data),
-    enabled: activeUser?.rol === 'OWNER',
+    enabled: user?.rol === 'OWNER',
   });
   const data = dashboard.data;
 
-  useEffect(() => {
-    if (currentUser) setUser(currentUser);
-  }, [currentUser, setUser]);
-
-  async function handleSignOut() {
-    const refresh = sessionStorage.getItem('inventory.refresh');
-    let notice;
-    try {
-      if (refresh) await api.post('/auth/logout/', { refresh });
-    } catch (error) {
-      notice = error.response
-        ? 'Se cerró la sesión en este navegador, pero no se pudo invalidar el token en el servidor.'
-        : 'Se cerró la sesión en este navegador; no se pudo confirmar con el servidor.';
-    } finally {
-      clearSession();
-    }
-    navigate('/login', { replace: true, state: notice ? { notice } : undefined });
-  }
-
-  const firstName = activeUser?.first_name?.trim().split(/\s+/)[0] || 'bienvenido';
-  const businessName = activeUser?.business?.nombre || 'Tu negocio';
-  const roleLabel = activeUser?.rol === 'OWNER' ? 'Propietario' : 'Operador';
-
   return (
-    <div className="dashboard-shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">I</span>
-          <span>Inventario</span>
+    <AppLayout
+      title={(activeUser) => `Hola, ${activeUser?.first_name?.trim().split(/\s+/)[0] || 'bienvenido'}`}
+      eyebrow="Resumen del negocio"
+      description={(activeUser) => `Esto es lo que está pasando hoy en ${activeUser?.business?.nombre || 'Tu negocio'}.`}
+      ownerOnly
+    >
+      {dashboard.isPending ? (
+        <div className="metrics-grid" aria-label="Cargando resumen">
+          <div className="dashboard-skeleton" />
+          <div className="dashboard-skeleton" />
+          <div className="dashboard-skeleton" />
         </div>
-        <div className="sidebar-label">Menú</div>
-        <Link className="side-link active" to="/" aria-current="page">
-          <Icon name="home" /> Inicio
-        </Link>
-        <div className="sidebar-business">
-          <span>Negocio</span>
-          <strong title={businessName}>{businessName}</strong>
+      ) : dashboard.isError ? (
+        <div className="load-error" role="alert">
+          No se pudo cargar el resumen. Revisa tu conexión e inténtalo de nuevo.
+          <br />
+          <button type="button" className="primary-button" onClick={() => dashboard.refetch()}>
+            Reintentar
+          </button>
         </div>
-      </aside>
-
-      <main className="main-area">
-        <header className="topbar">
-          <span className="breadcrumb">Panel / Resumen</span>
-          <div className="topbar-user">
-            <div className="user-avatar" aria-hidden="true">{initials(activeUser?.first_name)}</div>
-            <div>
-              <div className="user-name">{activeUser?.first_name || 'Cargando perfil'}</div>
-              <div className="user-role">{roleLabel}</div>
-            </div>
-            <button type="button" className="logout-button" onClick={handleSignOut}>
-              Cerrar sesión
-            </button>
-          </div>
-        </header>
-
-        <div className="dashboard-content">
-          <div className="page-heading">
-            <div>
-              <span className="eyebrow">Resumen del negocio</span>
-              <h1>Hola, {firstName}</h1>
-              <p>Esto es lo que está pasando hoy en {businessName}.</p>
-            </div>
+      ) : (
+        <>
+          <div className="dashboard-updated">
             <span className="updated-label">
               {dashboard.dataUpdatedAt ? `Actualizado ${timeOnly.format(dashboard.dataUpdatedAt)}` : ''}
             </span>
           </div>
-
-          {!activeUser && profile.isPending ? (
-            <div className="metrics-grid" aria-label="Cargando resumen">
-              <div className="dashboard-skeleton" />
-              <div className="dashboard-skeleton" />
-              <div className="dashboard-skeleton" />
-            </div>
-          ) : !activeUser && profile.isError ? (
-            <div className="load-error" role="alert">
-              No se pudo validar tu sesión. Revisa tu conexión e inténtalo de nuevo.
-              <br />
-              <button type="button" className="primary-button" onClick={() => profile.refetch()}>
-                Reintentar
-              </button>
-            </div>
-          ) : activeUser?.rol !== 'OWNER' ? (
-            <div className="load-error" role="alert">
-              El resumen con información financiera está disponible solo para el propietario del negocio.
-              <br />
-              <button type="button" className="primary-button" onClick={handleSignOut}>
-                Cerrar sesión
-              </button>
-            </div>
-          ) : dashboard.isPending ? (
-            <div className="metrics-grid" aria-label="Cargando resumen">
-              <div className="dashboard-skeleton" />
-              <div className="dashboard-skeleton" />
-              <div className="dashboard-skeleton" />
-            </div>
-          ) : dashboard.isError ? (
-            <div className="load-error" role="alert">
-              No se pudo cargar el resumen. Revisa tu conexión e inténtalo de nuevo.
-              <br />
-              <button type="button" className="primary-button" onClick={() => dashboard.refetch()}>
-                Reintentar
-              </button>
-            </div>
-          ) : (
-            <>
               <section className="metrics-grid" aria-label="Indicadores del negocio">
                 <MetricCard
                   title="Valor del inventario"
@@ -304,10 +212,8 @@ export default function DashboardPage() {
                   )}
                 </div>
               </section>
-            </>
-          )}
-        </div>
-      </main>
-    </div>
+        </>
+      )}
+    </AppLayout>
   );
 }
